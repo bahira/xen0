@@ -10,6 +10,7 @@ const modules = [
   ['M2 compressed-domain search', () => require('./m2_compressed.js').selfTest(m => console.log(m))],
   ['M4 lifting compiler', () => require('./m4_lifts.js').selfTest(m => console.log(m))],
   ['M5 verifiable inference', () => require('./m5_verify.js').selfTest(m => console.log(m))],
+  ['M6 verified RAG (exact + compressed + sampled + verifiable)', () => require('./m6_verified_rag.js').selfTest(m => console.log(m))],
 ];
 
 let ran = 0, skipped = [];

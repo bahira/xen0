@@ -36,6 +36,7 @@ prouver l'idée, pas de l'industrialiser.
 | M1 | échantillonnage exact | χ² sous le seuil 1 %, masse top-k à 4σ, enveloppe vérifiée page par page, taux d'acceptation mesuré | moyen | **fait** |
 | M2 | domaine compressé | Top-K identique à la force brute, octets lus 33 % / 48 % du compressé | moyen | **fait** (limite : répertoire plus gros que le gain) |
 | M4 | compilateur de liftings | rang minimal = dimension certifiée sur 4 cas, erreur de reconstruction ≤ 1e-9, certificat « rien en dessous » sur le rang plein | moyen | **fait** |
+| M6 | RAG vérifié combiné | service HTTP : Top-K exact sur données compressées, certificat accepté/rejeté correctement, échantillonnage exact certifié ; ratio de vérification 167× dans la config retenue | moyen | **fait** (ratio non garanti : 7,6× à 49× selon N, D) |
 
 ## Ordonnancement
 
