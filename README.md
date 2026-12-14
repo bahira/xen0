@@ -14,6 +14,13 @@ The site is live at **https://bahira.github.io/xen0/**.
 | `docs/xeno-repos-rapport.md` | Survey of the local `xeno-repos` collection (69 repos) |
 | `docs/atlas.md` | How the atlas was verified |
 | `docs/goal/` | Goal-mode plan and milestone notes |
+| `xen0-lab/` | Node prototypes: exact sampling (M1), compressed-domain search (M2), optimal acquisition (M3), lifting compiler (M4), verifiable inference (M5) |
+
+## Run the lab
+
+```sh
+node xen0-lab/test_all.js   # every module's self-test, throws on a false claim
+```
 
 ## Run locally
 
