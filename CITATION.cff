@@ -1,0 +1,13 @@
+cff-version: 1.2.0
+message: "If you use this software, cite it as below."
+title: "xen0: one dual bound, many exact problems"
+abstract: "Interactive atlas, a short paper unifying the XPv4 dual support-function pruning bound, and executable prototypes (exact sampling, compressed-domain search, optimal acquisition, lifting compiler, verifiable inference)."
+authors:
+  - family-names: Abdel-Aal
+    given-names: Romain
+    alias: bahira
+repository-code: "https://github.com/bahira/xen0"
+url: "https://bahira.github.io/xen0/"
+license: MIT
+version: 0.1.0
+date-released: 2026-12-14

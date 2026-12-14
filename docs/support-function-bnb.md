@@ -154,6 +154,33 @@ L'exactitude n'est retrouvée qu'après **rerank FP32 des chunks survivants**.
 Toute la bibliothèque suit ce schéma : borne entière pour élaguer, réévaluation
 exacte pour décider.
 
+### Proposition 5′ (slack de la borne duale)
+
+Pour tout bloc `B` de centre `μ` et de rayon `R = max_{t∈B} ‖K_t − μ‖`, et toute
+direction `Q` :
+
+```
+0  ≤  UB(B) − h_B(Q)  ≤  2‖Q‖₂ R
+```
+
+**Preuve.** `UB ≤ h_boule = ⟨Q,μ⟩ + ‖Q‖R`. D'autre part, pour tout `t ∈ B`,
+`⟨Q,K_t⟩ ≥ ⟨Q,μ⟩ − ‖Q‖‖K_t−μ‖ ≥ ⟨Q,μ⟩ − ‖Q‖R`, donc `h_B ≥ ⟨Q,μ⟩ − ‖Q‖R`. On
+soustrait. ∎
+
+Conséquences :
+
+- le slack est proportionnel à `‖Q‖R` : il ne dépend **que** du rayon du bloc,
+  pas du choix des coordonnées (une rotation change `R` mais pas les rayons
+  intrinsèques d'un bloc donné) ;
+- il explique la « malédiction de l'enveloppe » : sur un attracteur chaotique,
+  `R` reste grand, donc `UB − h_B` reste grand et l'élagage s'effondre même
+  quand la borne est exacte ;
+- il donne la seule condition suffisante de coupe sans évaluation :
+  `⟨Q,μ⟩ + ‖Q‖R < m`, et la borne dure : aucun raffinement de la borne duale
+  ne peut faire mieux que `2‖Q‖R` sur un bloc de rayon `R`.
+
+
+
 ---
 
 ## 3. Le principe de relèvement

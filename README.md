@@ -1,5 +1,7 @@
 # xen0
 
+[![ci](https://github.com/bahira/xen0/actions/workflows/ci.yml/badge.svg)](https://github.com/bahira/xen0/actions/workflows/ci.yml)
+
 **One dual bound, many exact problems.** The XENO / XPv4 study workspace: an
 interactive atlas, a short paper unifying the pruning bound, and executable
 prototypes that prove each idea.

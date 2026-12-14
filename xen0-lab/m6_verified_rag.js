@@ -192,9 +192,15 @@ function directoryHash(store, tamper) {
 
 /* ---------------- HTTP ---------------- */
 
-function startServer(store) {
+function startServer(store, token) {
   const srv = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
+    if (token && req.headers.authorization !== 'Bearer ' + token) {
+      res.statusCode = 401;
+      res.setHeader('www-authenticate', 'Bearer');
+      res.end('unauthorized');
+      return;
+    }
     const seed = Number(url.searchParams.get('seed') || 1);
     const q = C.makeQuery(store.keys, store.N, store.D, seed, 0.4, true);
     if (url.pathname === '/query') {
@@ -226,7 +232,9 @@ function selfTest(log) {
   const t0 = Date.now();
   const r = serverQuery(store, q.q, 1);
   const sms = Date.now() - t0;
+  const tv0 = Date.now();
   const v = verify(store, q.q, r.cert);
+  const vms = Date.now() - tv0;
   assert(v.ok, 'honest certificate rejected: ' + v.why);
   const ref = C.bruteTopK(store.keys, store.N, store.D, q.q, 1);
   assert(ref.ids[0] === r.ids[0], 'server answer differs from the brute-force oracle');
@@ -234,7 +242,8 @@ function selfTest(log) {
   const searchOps = store.N * store.D;
   log('[M6] K=1 honest: ACCEPTED | search ' + searchOps + ' flops vs verify ' + v.ops +
       ' flops = ' + (searchOps / v.ops).toFixed(0) + 'x cheaper | bytesRead ' + r.stats.bytesRead +
-      '/' + store.compressedBytes + ' | search ' + sms + ' ms');
+      '/' + store.compressedBytes + ' | search ' + sms + ' ms, verify ' + vms + ' ms' +
+      ' | decode ' + (r.stats.bytesRead / 1e6 / Math.max(sms, 1) * 1e3).toFixed(1) + ' MB/s');
   assert(searchOps / v.ops >= 100, 'verification is not 100x cheaper than the search');
 
   const bad1 = verify(store, q.q, Object.assign({}, r.cert, { ids: [ref.ids[0] + 1] }));
@@ -277,13 +286,17 @@ function selfTest(log) {
 /* async HTTP demo, run from the CLI only */
 async function demo() {
   const store = buildStore(1 << 15, 16, 8);
-  const { srv, port } = await startServer(store);
+  const token = 'demo-token';
+  const { srv, port } = await startServer(store, token);
   try {
-    const qres = await (await fetch('http://127.0.0.1:' + port + '/query?k=4&seed=5')).json();
+    const auth = { headers: { authorization: 'Bearer ' + token } };
+    const unauth = await fetch('http://127.0.0.1:' + port + '/query?k=4&seed=5');
+    console.log('[M6 http] without token -> HTTP ' + unauth.status);
+    const qres = await (await fetch('http://127.0.0.1:' + port + '/query?k=4&seed=5', auth)).json();
     const shipped = qres.cert.shipped.map(s => ({ start: s.start, keys: Float32Array.from(s.keys) }));
     const qq = C.makeQuery(store.keys, store.N, store.D, 5, 0.4, true);
     const v = verify(store, qq.q, { ids: qres.cert.ids, scores: qres.cert.scores, shipped });
-    const sres = await (await fetch('http://127.0.0.1:' + port + '/sample?beta=0.12&seed=5')).json();
+    const sres = await (await fetch('http://127.0.0.1:' + port + '/sample?beta=0.12&seed=5', auth)).json();
     console.log('[M6 http] /query k=4 -> ids ' + qres.ids.join(',') + ' | verify ' + (v.ok ? 'ACCEPTED' : 'REJECTED (' + v.why + ')') +
       ' | ' + v.ops + ' flops');
     console.log('[M6 http] /sample -> token ' + sres.token + ' | weight ' + sres.cert.weight.toFixed(5) +

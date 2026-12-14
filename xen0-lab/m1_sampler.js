@@ -83,6 +83,7 @@ function selfTest(log) {
 
   /* draw */
   const S = 60000, rng = C.mulberry32(777), counts = new Float64Array(N);
+  let squeezed = 0, expCalls = 0;
   const cum = new Float64Array(env.hi.length);
   for (let b = 0; b < env.hi.length; b++) cum[b] = (b ? cum[b - 1] : 0) + env.n[b] * env.hi[b];
   for (let k = 0; k < S; k++) {
@@ -91,9 +92,13 @@ function selfTest(log) {
       let b = 0;
       while (b < cum.length - 1 && cum[b] < u) b++;
       const t = env.blocks[b].start + Math.floor(rng() * env.n[b]);
-      if (rng() * env.hi[b] <= Math.exp(beta * (scores[t] - m))) { counts[t]++; break; }
+      const u2 = rng();
+      if (u2 * env.hi[b] <= env.lo[b]) { counts[t]++; squeezed++; break; } /* squeeze: w >= lo, no exp needed */
+      expCalls++;
+      if (u2 * env.hi[b] <= Math.exp(beta * (scores[t] - m))) { counts[t]++; break; }
     }
   }
+  log('[M1] squeeze: ' + (100 * squeezed / S).toFixed(1) + '% of the draws accepted without evaluating exp (' + expCalls + ' exp calls)');
 
   /* chi-square against the exact law, bins with expected >= 5 */
   let Z = 0;

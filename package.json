@@ -1,0 +1,13 @@
+{
+  "name": "xen0-lab",
+  "version": "0.1.0",
+  "private": true,
+  "description": "One dual support-function bound, many exact problems: atlas, paper and executable prototypes",
+  "license": "MIT",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "test": "node xen0-lab/test_all.js",
+    "core": "node xpv4-core.js",
+    "scale": "node xen0-lab/bench_scale.js"
+  }
+}
