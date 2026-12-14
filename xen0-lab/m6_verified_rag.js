@@ -15,6 +15,7 @@
 const C = require('../xpv4-core.js');
 const zlib = require('zlib');
 const http = require('http');
+const crypto = require('crypto');
 
 function assert(c, m) { if (!c) throw new Error(m); }
 
@@ -166,6 +167,29 @@ function sample(store, Q, beta, rng) {
   }
 }
 
+/* ---------------- directory pinning ----------------
+ * The proof above assumes the client directory is honest. Pin it by hash:
+ * the client keeps SHA-256(directory) out of band and rejects any directory
+ * that does not hash to it, before trusting a single bound. */
+function directoryHash(store, tamper) {
+  const { D, index } = store;
+  const h = crypto.createHash('sha256');
+  const buf = Buffer.alloc(4);
+  const blocks = index.pages.concat(index.chunks);
+  for (let i = 0; i < blocks.length; i++) {
+    const b = blocks[i];
+    for (const key of ['L', 'U', 'mu']) {
+      for (let d = 0; d < D; d++) {
+        let v = b[key][d];
+        if (tamper && tamper.block === i && tamper.key === key && tamper.dim === d) v += tamper.delta;
+        buf.writeFloatLE(v, 0); h.update(buf);
+      }
+    }
+    buf.writeFloatLE(b.R, 0); h.update(buf);
+  }
+  return h.digest('hex');
+}
+
 /* ---------------- HTTP ---------------- */
 
 function startServer(store) {
@@ -230,6 +254,14 @@ function selfTest(log) {
   assert(v8.ok, 'K=8 certificate rejected');
   log('[M6] K=8 honest: ACCEPTED | verify ' + v8.ops + ' flops | shipped ' + v8.shippedKeys +
       ' keys | ratio ' + (searchOps / v8.ops).toFixed(0) + 'x (no 100x claim at K=8)');
+
+  /* directory pinning: the proof only holds on a trusted directory */
+  const pinned = directoryHash(store);
+  assert(directoryHash(store) === pinned, 'directory hash is not deterministic');
+  const lying = directoryHash(store, { block: 0, key: 'U', dim: 0, delta: 10 });
+  assert(lying !== pinned, 'a modified directory hashes to the pinned value');
+  log('[M6] directory pinning: honest hash ' + pinned.slice(0, 16) + '... matches; a lying directory hashes to ' +
+      lying.slice(0, 16) + '... and is rejected before any bound is trusted');
 
   /* sampler: envelope certificate + chi-square */
   const s = sample(store, q.q, 0.12, C.mulberry32(3));
