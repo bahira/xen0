@@ -27,6 +27,7 @@ node xen0-lab/test_all.js    # every lab module; throws on a false claim
 node xen0-lab/m6_verified_rag.js   # also runs the HTTP client/server demo
 node xen0-lab/bench_scale.js      # N = 2^20 scale bench (time, memory, bound slack)
 node xen0-lab/real_data.js       # the core on real embedding weights from a checkpoint
+node xen0-lab/real_codec.js      # real XENO codec vs zlib on real weights (needs build/codec/xeno.exe)
 ```
 
 Open `index.html` in a browser for the atlas; no server or build step.
