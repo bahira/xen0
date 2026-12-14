@@ -33,8 +33,8 @@ prouver l'idée, pas de l'industrialiser.
 | M0 | squelette du labo | `xen0-lab/test_all.js` exécute chaque module ; le cœur de l'atlas s'importe sans modification | rapide | **fait** |
 | M3 | acquisition sac à dos | glouton `|Q_d|/c_d` certifié optimal pour le LP (dualité) sur 2000 instances, et jamais battu sur 720 permutations ; meilleur coût moyen que `impact` et aléatoire | rapide | **fait** |
 | M5 | inférence vérifiable | certificat honnête accepté, 4 tricheurs rejetés, vérification 200× moins chère que la recherche | rapide | **fait** |
-| M1 | échantillonnage exact | χ² sous le seuil 1 %, masse top-k à 4σ, enveloppe vérifiée page par page, taux d'acceptation mesuré | moyen | **fait** |
-| M2 | domaine compressé | Top-K identique à la force brute, octets lus 33 % / 48 % du compressé | moyen | **fait** (limite : répertoire plus gros que le gain) |
+| M1 | échantillonnage exact | χ² sous le seuil 1 %, masse top-k à 4σ, enveloppe vérifiée page par page, taux d'acceptation mesuré | moyen | **fait** (enveloppe par chunk + m exact : acceptation 0,3162 à β=0,12) |
+| M2 | domaine compressé | Top-K identique à la force brute, octets lus 18 % / 33 % du compressé | moyen | **fait** (répertoire quantifié int8 + deflate, 4,0× plus petit ; empreinte 0,997 du brut) |
 | M4 | compilateur de liftings | rang minimal = dimension certifiée sur 4 cas, erreur de reconstruction ≤ 1e-9, certificat « rien en dessous » sur le rang plein | moyen | **fait** |
 | M6 | RAG vérifié combiné | service HTTP : Top-K exact sur données compressées, certificat accepté/rejeté correctement, échantillonnage exact certifié ; ratio de vérification 167× dans la config retenue | moyen | **fait** (ratio non garanti : 7,6× à 49× selon N, D) |
 

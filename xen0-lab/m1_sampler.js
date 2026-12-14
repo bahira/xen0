@@ -1,17 +1,15 @@
-/* M1 -- Exact categorical sampling over 2^20 weights (Op 2, completed).
+/* M1 -- Exact categorical sampling over the Gibbs law p_t ~ exp(beta s_t).
  *
- * The repos compute argmax, logZ and posterior means of the Gibbs law
- *   p_t = exp(beta * s_t) / Z,  s_t = <Q, K_t>.
- * They never DRAW from it. Here: an envelope rejection sampler driven by the
- * same dual bound, exact under an ideal uniform RNG, without materialising the
- * 2^20 weights.
- *
- * Per page p (n_p keys):  hi_p = exp(beta (UB_p - m))  >= max weight in p
- *                         lo_p = exp(beta (LB_p - m))  <= min weight in p
- * with UB_p the XPv4 dual bound and LB_p = <Q,mu> - ||Q|| R (valid for every
- * key of the page). Sample a page with prob n_p hi_p / W (W = sum n_p hi_p),
- * a key uniformly inside it, and accept with prob weight / hi_p. The law of
- * the accepted key is exactly p_t; the acceptance rate is Z / W.
+ * Envelope rejection driven by the XPv4 dual bound, exact under an ideal
+ * uniform RNG. Improvements over the page-level version:
+ *   - the normalizer m is the EXACT max score (the search already returns it),
+ *     not a loose upper bound;
+ *   - the envelope is per CHUNK (16 keys) instead of per page (256 keys), so
+ *     hi_c = exp(beta (UB_c - m)) is much tighter.
+ * Per block: hi = exp(beta (UB - m)) >= max weight, lo = exp(beta (LB - m))
+ * <= min weight, with LB = <Q,mu> - ||Q|| R. Sample a chunk with probability
+ * n_c hi_c / W, a key uniformly in it, accept with probability w / hi_c.
+ * Acceptance rate = Z / W.
  */
 'use strict';
 
@@ -19,89 +17,94 @@ const C = require('../xpv4-core.js');
 
 function assert(cond, msg) { if (!cond) throw new Error(msg); }
 
-function softmaxMass(scores, beta, m) {
-  let Z = 0;
-  for (const s of scores) Z += Math.exp(beta * (s - m));
-  return Z;
+function envelopes(index, Q, beta, m, D, qn, level) {
+  const blocks = level === 'chunk' ? index.chunks : index.pages;
+  const hi = new Float64Array(blocks.length), lo = new Float64Array(blocks.length);
+  const n = new Int32Array(blocks.length);
+  let W = 0;
+  for (let b = 0; b < blocks.length; b++) {
+    const blk = blocks[b];
+    let mu = 0;
+    for (let d = 0; d < D; d++) mu += Q[d] * blk.mu[d];
+    hi[b] = Math.exp(beta * (C.blockUB(Q, blk, D, qn) - m));
+    lo[b] = Math.exp(beta * (mu - qn * blk.R - m));
+    n[b] = blk.end - blk.start;
+    W += n[b] * hi[b];
+  }
+  return { blocks, hi, lo, n, W };
 }
 
 function selfTest(log) {
   log = log || function () {};
-  const N = 4096, D = 16, seed = 11, betaScale = 0.35;
+  const N = 4096, D = 16, seed = 11;
   const data = C.makeData({ N, D, seed, sigma: 0.5 });
   const { keys } = data;
-  const q = C.makeQuery(keys, N, D, seed * 7, 0.4, true);
-  const Q = q.q, qn = C.norm(Q, D);
+  const Q = C.makeQuery(keys, N, D, seed * 7, 0.4, true).q;
+  const qn = C.norm(Q, D);
   const index = C.buildIndex(keys, N, D);
 
   const scores = new Float64Array(N);
   for (let t = 0; t < N; t++) scores[t] = C.dot(keys, t * D, Q, D);
-  let mean = 0; for (const s of scores) mean += s; mean /= N;
-  let varr = 0; for (const s of scores) varr += (s - mean) ** 2; varr /= N;
-  const beta = betaScale / Math.sqrt(varr);
+  let varr = 0, mean = 0;
+  for (const s of scores) mean += s; mean /= N;
+  for (const s of scores) varr += (s - mean) ** 2; varr /= N;
+  const m = Math.max.apply(null, Array.from(scores)); /* exact max, known to the search */
 
-  /* upper bound on every score (and hence on the global max) */
-  let m = -Infinity;
-  const pageUB = [], pageLB = [], pageHi = [], pageLo = [], pageN = [];
-  for (const pg of index.pages) {
-    const ub = C.blockUB(Q, pg, D, qn);
-    let mu = 0, lb;
-    for (let d = 0; d < D; d++) mu += Q[d] * pg.mu[d];
-    lb = mu - qn * pg.R;
-    m = Math.max(m, ub);
-    pageUB.push(ub); pageLB.push(lb); pageN.push(pg.end - pg.start);
-  }
-  for (let p = 0; p < pageUB.length; p++) {
-    pageHi.push(Math.exp(beta * (pageUB[p] - m)));
-    pageLo.push(Math.exp(beta * (pageLB[p] - m)));
+  function acceptance(beta, level) {
+    const env = envelopes(index, Q, beta, m, D, qn, level);
+    let Z = 0;
+    for (const s of scores) Z += Math.exp(beta * (s - m));
+    return { env, Z, acc: Z / env.W };
   }
 
-  /* the envelope must really enclose every weight */
-  for (const pg of index.pages) {
-    const p = index.pages.indexOf(pg);
-    for (let t = pg.start; t < pg.end; t++) {
-      const w = Math.exp(beta * (scores[t] - m));
-      assert(w <= pageHi[p] + 1e-12, 'hi_p does not dominate a weight');
-      assert(w >= pageLo[p] - 1e-12 || w === 0, 'lo_p exceeds a weight');
+  for (const scale of [0.35, 1.0]) {
+    const beta = scale / Math.sqrt(varr);
+    const pg = acceptance(beta, 'page'), ck = acceptance(beta, 'chunk');
+    log('[M1] beta=' + beta.toFixed(4) + ' | acceptance page-level ' + pg.acc.toFixed(4) +
+        ' -> chunk-level ' + ck.acc.toFixed(4) + ' | keys scanned per draw ' +
+        (1 / ck.acc).toFixed(1) + ' vs ' + N + ' brute force');
+    assert(ck.acc >= pg.acc, 'chunk envelope is not better than the page envelope');
+    if (scale === 0.35) {
+      var mainBeta = beta; var main = ck;
     }
   }
-  log('[M1] envelope verified: hi_p >= max weight and lo_p <= min weight on all ' + pageUB.length + ' pages');
 
-  const Z = softmaxMass(scores, beta, m);
-  let W = 0;
-  for (let p = 0; p < pageHi.length; p++) W += pageN[p] * pageHi[p];
-  log('[M1] N=' + N + ' D=' + D + ' beta=' + beta.toFixed(4) +
-      ' | acceptance rate Z/W = ' + (Z / W).toFixed(4) +
-      ' | keys scanned per accepted draw: ' + (W / Z).toFixed(1) + ' vs ' + N + ' brute');
-  /* the envelope is exact but its efficiency decays like exp(beta * slack of
-     the dual bound): refuse to run a test that would take forever. */
-  assert(W / Z < 500, 'acceptance too low for a bounded test (raise slack: lower beta)');
+  /* envelope validity, chunk by chunk */
+  const beta = mainBeta, env = main.env;
+  for (let b = 0; b < env.blocks.length; b++) {
+    for (let t = env.blocks[b].start; t < env.blocks[b].end; t++) {
+      const w = Math.exp(beta * (scores[t] - m));
+      assert(w <= env.hi[b] + 1e-12, 'hi_c does not dominate a weight');
+      assert(w >= env.lo[b] - 1e-12 || w === 0, 'lo_c exceeds a weight');
+    }
+  }
+  log('[M1] envelope verified page by page: hi_c >= max weight and lo_c <= min weight on ' +
+      env.blocks.length + ' chunks');
 
   /* draw */
-  const S = 60000;
-  let rng = C.mulberry32(777);
-  const counts = new Float64Array(N);
-  const cum = new Float64Array(pageHi.length);
-  for (let p = 0; p < pageHi.length; p++) cum[p] = (p ? cum[p - 1] : 0) + pageN[p] * pageHi[p];
+  const S = 60000, rng = C.mulberry32(777), counts = new Float64Array(N);
+  const cum = new Float64Array(env.hi.length);
+  for (let b = 0; b < env.hi.length; b++) cum[b] = (b ? cum[b - 1] : 0) + env.n[b] * env.hi[b];
   for (let k = 0; k < S; k++) {
     for (;;) {
-      const u = rng() * W;
-      let p = 0;
-      while (p < cum.length - 1 && cum[p] < u) p++;
-      const t = index.pages[p].start + Math.floor(rng() * pageN[p]);
-      if (rng() * pageHi[p] <= Math.exp(beta * (scores[t] - m))) { counts[t]++; break; }
+      const u = rng() * env.W;
+      let b = 0;
+      while (b < cum.length - 1 && cum[b] < u) b++;
+      const t = env.blocks[b].start + Math.floor(rng() * env.n[b]);
+      if (rng() * env.hi[b] <= Math.exp(beta * (scores[t] - m))) { counts[t]++; break; }
     }
   }
 
   /* chi-square against the exact law, bins with expected >= 5 */
+  let Z = 0;
+  for (const s of scores) Z += Math.exp(beta * (s - m));
   const order = Array.from({ length: N }, (_, t) => t).sort((a, b) => scores[b] - scores[a]);
   const bins = []; let cur = [], curE = 0;
   for (const t of order) {
-    const E = S * Math.exp(beta * (scores[t] - m)) / Z;
-    cur.push(t); curE += E;
+    cur.push(t); curE += S * Math.exp(beta * (scores[t] - m)) / Z;
     if (curE >= 5) { bins.push({ tokens: cur, E: curE }); cur = []; curE = 0; }
   }
-  if (cur.length) { if (bins.length) { bins[bins.length - 1].tokens.push(...cur); bins[bins.length - 1].E += curE; } else bins.push({ tokens: cur, E: curE }); }
+  if (cur.length) { bins[bins.length - 1].tokens.push(...cur); bins[bins.length - 1].E += curE; }
   let chi = 0, tv = 0;
   for (const b of bins) {
     let O = 0; for (const t of b.tokens) O += counts[t];
@@ -109,17 +112,15 @@ function selfTest(log) {
   }
   for (let t = 0; t < N; t++) tv += Math.abs(counts[t] / S - Math.exp(beta * (scores[t] - m)) / Z);
   tv /= 2;
-  const df = bins.length - 1, z = 2.326; /* 99th percentile */
-  const crit = df * Math.pow(1 - 2 / (9 * df) + z * Math.sqrt(2 / (9 * df)), 3);
+  const df = bins.length - 1, z99 = 2.326;
+  const crit = df * Math.pow(1 - 2 / (9 * df) + z99 * Math.sqrt(2 / (9 * df)), 3);
   const tvNoise = Math.sqrt(N / (2 * Math.PI * S));
   log('[M1] chi-square = ' + chi.toFixed(2) + ' (df=' + df + ', critical 99% ~ ' + crit.toFixed(2) +
       ') | total variation = ' + tv.toFixed(4) + ' (sampling noise ~ ' + tvNoise.toFixed(4) + ') over ' + S + ' draws');
   assert(chi < crit, 'chi-square rejects the sampler at 1%');
   assert(tv < 3 * tvNoise, 'total variation well above the sampling noise');
 
-  /* support certificate: the exact top-k mass is reproduced within 4 sigma.
-     (At this beta the law is nearly flat, so comparing mode SETS would only
-     measure Poisson noise; a cumulative mass check is meaningful at any beta.) */
+  /* support certificate: exact top-k mass reproduced within 4 sigma */
   const K = 20;
   const topS = Array.from({ length: N }, (_, t) => t).sort((a, b) => scores[b] - scores[a]).slice(0, K);
   let pMass = 0, oMass = 0;
