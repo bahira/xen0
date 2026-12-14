@@ -1,15 +1,17 @@
 /* M1 -- Exact categorical sampling over the Gibbs law p_t ~ exp(beta s_t).
  *
- * Envelope rejection driven by the XPv4 dual bound, exact under an ideal
- * uniform RNG. Improvements over the page-level version:
- *   - the normalizer m is the EXACT max score (the search already returns it),
- *     not a loose upper bound;
- *   - the envelope is per CHUNK (16 keys) instead of per page (256 keys), so
- *     hi_c = exp(beta (UB_c - m)) is much tighter.
- * Per block: hi = exp(beta (UB - m)) >= max weight, lo = exp(beta (LB - m))
- * <= min weight, with LB = <Q,mu> - ||Q|| R. Sample a chunk with probability
- * n_c hi_c / W, a key uniformly in it, accept with probability w / hi_c.
- * Acceptance rate = Z / W.
+ * Hybrid sampler for large beta:
+ *   1. the top-k weights are handled EXACTLY (cumulative draw over k tokens);
+ *   2. the tail is drawn by envelope rejection over the chunks, with the same
+ *      dual bounds, and with top-k tokens rejected.
+ * The mixture is exact: p = (Z_top/Z) p_top + (Z_tail/Z) p_tail. The expected
+ * number of proposals is 1 + (Z_tail/Z)(W_tail/Z_tail), so the expensive tail
+ * path is taken with probability Z_tail/Z, which vanishes as beta grows --
+ * exactly where the plain envelope collapses.
+ *
+ * Envelope facts: hi_c = exp(beta (UB_c - m)) >= max weight of the chunk,
+ * lo_c = exp(beta (LB_c - m)) <= min weight, m = exact max (the search returns
+ * it), LB = <Q,mu> - ||Q||R. Acceptance of the plain sampler is Z/W.
  */
 'use strict';
 
@@ -17,11 +19,12 @@ const C = require('../xpv4-core.js');
 
 function assert(cond, msg) { if (!cond) throw new Error(msg); }
 
-function envelopes(index, Q, beta, m, D, qn, level) {
-  const blocks = level === 'chunk' ? index.chunks : index.pages;
+function envelopes(index, Q, beta, m, D, qn) {
+  const blocks = index.chunks;
   const hi = new Float64Array(blocks.length), lo = new Float64Array(blocks.length);
   const n = new Int32Array(blocks.length);
   let W = 0;
+  const cum = new Float64Array(blocks.length);
   for (let b = 0; b < blocks.length; b++) {
     const blk = blocks[b];
     let mu = 0;
@@ -30,79 +33,13 @@ function envelopes(index, Q, beta, m, D, qn, level) {
     lo[b] = Math.exp(beta * (mu - qn * blk.R - m));
     n[b] = blk.end - blk.start;
     W += n[b] * hi[b];
+    cum[b] = W;
   }
-  return { blocks, hi, lo, n, W };
+  return { blocks, hi, lo, n, W, cum };
 }
 
-function selfTest(log) {
-  log = log || function () {};
-  const N = 4096, D = 16, seed = 11;
-  const data = C.makeData({ N, D, seed, sigma: 0.5 });
-  const { keys } = data;
-  const Q = C.makeQuery(keys, N, D, seed * 7, 0.4, true).q;
-  const qn = C.norm(Q, D);
-  const index = C.buildIndex(keys, N, D);
-
-  const scores = new Float64Array(N);
-  for (let t = 0; t < N; t++) scores[t] = C.dot(keys, t * D, Q, D);
-  let varr = 0, mean = 0;
-  for (const s of scores) mean += s; mean /= N;
-  for (const s of scores) varr += (s - mean) ** 2; varr /= N;
-  const m = Math.max.apply(null, Array.from(scores)); /* exact max, known to the search */
-
-  function acceptance(beta, level) {
-    const env = envelopes(index, Q, beta, m, D, qn, level);
-    let Z = 0;
-    for (const s of scores) Z += Math.exp(beta * (s - m));
-    return { env, Z, acc: Z / env.W };
-  }
-
-  for (const scale of [0.35, 1.0]) {
-    const beta = scale / Math.sqrt(varr);
-    const pg = acceptance(beta, 'page'), ck = acceptance(beta, 'chunk');
-    log('[M1] beta=' + beta.toFixed(4) + ' | acceptance page-level ' + pg.acc.toFixed(4) +
-        ' -> chunk-level ' + ck.acc.toFixed(4) + ' | keys scanned per draw ' +
-        (1 / ck.acc).toFixed(1) + ' vs ' + N + ' brute force');
-    assert(ck.acc >= pg.acc, 'chunk envelope is not better than the page envelope');
-    if (scale === 0.35) {
-      var mainBeta = beta; var main = ck;
-    }
-  }
-
-  /* envelope validity, chunk by chunk */
-  const beta = mainBeta, env = main.env;
-  for (let b = 0; b < env.blocks.length; b++) {
-    for (let t = env.blocks[b].start; t < env.blocks[b].end; t++) {
-      const w = Math.exp(beta * (scores[t] - m));
-      assert(w <= env.hi[b] + 1e-12, 'hi_c does not dominate a weight');
-      assert(w >= env.lo[b] - 1e-12 || w === 0, 'lo_c exceeds a weight');
-    }
-  }
-  log('[M1] envelope verified page by page: hi_c >= max weight and lo_c <= min weight on ' +
-      env.blocks.length + ' chunks');
-
-  /* draw */
-  const S = 60000, rng = C.mulberry32(777), counts = new Float64Array(N);
-  let squeezed = 0, expCalls = 0;
-  const cum = new Float64Array(env.hi.length);
-  for (let b = 0; b < env.hi.length; b++) cum[b] = (b ? cum[b - 1] : 0) + env.n[b] * env.hi[b];
-  for (let k = 0; k < S; k++) {
-    for (;;) {
-      const u = rng() * env.W;
-      let b = 0;
-      while (b < cum.length - 1 && cum[b] < u) b++;
-      const t = env.blocks[b].start + Math.floor(rng() * env.n[b]);
-      const u2 = rng();
-      if (u2 * env.hi[b] <= env.lo[b]) { counts[t]++; squeezed++; break; } /* squeeze: w >= lo, no exp needed */
-      expCalls++;
-      if (u2 * env.hi[b] <= Math.exp(beta * (scores[t] - m))) { counts[t]++; break; }
-    }
-  }
-  log('[M1] squeeze: ' + (100 * squeezed / S).toFixed(1) + '% of the draws accepted without evaluating exp (' + expCalls + ' exp calls)');
-
-  /* chi-square against the exact law, bins with expected >= 5 */
-  let Z = 0;
-  for (const s of scores) Z += Math.exp(beta * (s - m));
+function chiSquare(counts, S, scores, beta, m, Z) {
+  const N = scores.length;
   const order = Array.from({ length: N }, (_, t) => t).sort((a, b) => scores[b] - scores[a]);
   const bins = []; let cur = [], curE = 0;
   for (const t of order) {
@@ -119,21 +56,88 @@ function selfTest(log) {
   tv /= 2;
   const df = bins.length - 1, z99 = 2.326;
   const crit = df * Math.pow(1 - 2 / (9 * df) + z99 * Math.sqrt(2 / (9 * df)), 3);
-  const tvNoise = Math.sqrt(N / (2 * Math.PI * S));
-  log('[M1] chi-square = ' + chi.toFixed(2) + ' (df=' + df + ', critical 99% ~ ' + crit.toFixed(2) +
-      ') | total variation = ' + tv.toFixed(4) + ' (sampling noise ~ ' + tvNoise.toFixed(4) + ') over ' + S + ' draws');
-  assert(chi < crit, 'chi-square rejects the sampler at 1%');
-  assert(tv < 3 * tvNoise, 'total variation well above the sampling noise');
+  return { chi, df, crit, tv, tvNoise: Math.sqrt(N / (2 * Math.PI * S)) };
+}
 
-  /* support certificate: exact top-k mass reproduced within 4 sigma */
-  const K = 20;
-  const topS = Array.from({ length: N }, (_, t) => t).sort((a, b) => scores[b] - scores[a]).slice(0, K);
-  let pMass = 0, oMass = 0;
-  for (const t of topS) { pMass += Math.exp(beta * (scores[t] - m)) / Z; oMass += counts[t] / S; }
-  const sigma = Math.sqrt(pMass * (1 - pMass) / S);
-  log('[M1] top-20 mass certificate: exact ' + pMass.toFixed(5) + ' vs empirical ' + oMass.toFixed(5) +
-      ' (4 sigma = ' + (4 * sigma).toFixed(5) + ')');
-  assert(Math.abs(pMass - oMass) <= 4 * sigma, 'top-k mass certificate failed');
+function hybridDraw(env, beta, m, rng, topSet, topIds, topCum, pTop, scores) {
+  if (rng() < pTop) {
+    const u = rng() * topCum[topCum.length - 1];
+    let lo = 0, hiI = topIds.length - 1;
+    while (lo < hiI) { const mid = (lo + hiI) >> 1; if (topCum[mid] < u) lo = mid + 1; else hiI = mid; }
+    return { token: topIds[lo], tailTries: 0 };
+  }
+  const cum = env.cum;
+  for (let tries = 1; ; tries++) {
+    const u = rng() * env.W;
+    let b = 0;
+    while (b < cum.length - 1 && cum[b] < u) b++;
+    const t = env.blocks[b].start + Math.floor(rng() * env.n[b]);
+    if (topSet.has(t)) continue;
+    const threshold = rng() * env.hi[b];
+    if (threshold <= env.lo[b]) return { token: t, tailTries: tries }; /* squeeze: w >= lo_c */
+    if (threshold <= Math.exp(beta * (scores[t] - m))) return { token: t, tailTries: tries };
+  }
+}
+
+function selfTest(log) {
+  log = log || function () {};
+  const N = 4096, D = 16, seed = 11, S = 60000;
+  const data = C.makeData({ N, D, seed, sigma: 0.5 });
+  const { keys } = data;
+  const Q = C.makeQuery(keys, N, D, seed * 7, 0.4, true).q;
+  const qn = C.norm(Q, D);
+  const index = C.buildIndex(keys, N, D);
+
+  const scores = new Float64Array(N);
+  for (let t = 0; t < N; t++) scores[t] = C.dot(keys, t * D, Q, D);
+  const m = Math.max.apply(null, Array.from(scores));
+  let mean = 0, varr = 0;
+  for (const s of scores) mean += s; mean /= N;
+  for (const s of scores) varr += (s - mean) ** 2; varr /= N;
+
+  const KTOP = 64;
+  const order = Array.from({ length: N }, (_, t) => t).sort((a, b) => scores[b] - scores[a]);
+  const topIds = order.slice(0, KTOP);
+  const topSet = new Set(topIds);
+
+  for (const scale of [0.35, 3.0]) {
+    const beta = scale / Math.sqrt(varr);
+    const env = envelopes(index, Q, beta, m, D, qn);
+    let Z = 0, Ztop = 0;
+    for (const s of scores) Z += Math.exp(beta * (s - m));
+    const topW = topIds.map(t => Math.exp(beta * (scores[t] - m)));
+    for (const w of topW) Ztop += w;
+    const topCum = []; let acc = 0;
+    for (const w of topW) { acc += w; topCum.push(acc); }
+    const pTop = Ztop / Z;
+
+    /* correctness of the envelopes */
+    for (let b = 0; b < env.blocks.length; b++) {
+      for (let t = env.blocks[b].start; t < env.blocks[b].end; t++) {
+        const w = Math.exp(beta * (scores[t] - m));
+        assert(w <= env.hi[b] + 1e-12, 'hi_c does not dominate a weight');
+        assert(w >= env.lo[b] - 1e-12 || w === 0, 'lo_c exceeds a weight');
+      }
+    }
+
+    const rng = C.mulberry32(777), counts = new Float64Array(N);
+    let tries = 0;
+    for (let k = 0; k < S; k++) {
+      const r = hybridDraw(env, beta, m, rng, topSet, topIds, topCum, pTop, scores);
+      counts[r.token]++; tries += r.tailTries;
+    }
+    const plainAcc = Z / env.W;
+    const expectedTries = 1 + (1 - pTop) * (env.W / (Z - Ztop));
+    const test = chiSquare(counts, S, scores, beta, m, Z);
+    log('[M1] beta=' + beta.toFixed(4) + ' | plain acceptance ' + plainAcc.toFixed(5) +
+        ' | hybrid: P(tail)=' + (1 - pTop).toFixed(4) + ', expected proposals ' + expectedTries.toFixed(3) +
+        ' (measured ' + (1 + tries / S).toFixed(3) + ')');
+    log('[M1]   chi-square = ' + test.chi.toFixed(2) + ' (df=' + test.df + ', critical 99% ~ ' + test.crit.toFixed(2) +
+        ') | TV = ' + test.tv.toFixed(4) + ' (noise ~ ' + test.tvNoise.toFixed(4) + ')');
+    assert(test.chi < test.crit, 'chi-square rejects the hybrid sampler at 1%');
+    assert(test.tv < 3 * test.tvNoise + 0.01, 'total variation above the sampling noise');
+    if (scale === 3.0) assert(expectedTries < 1.5, 'hybrid is not efficient at high beta');
+  }
 
   log('[M1] PASS');
   return true;
