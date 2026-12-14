@@ -1,0 +1,583 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>XENO Atlas — une borne, cinquante problèmes</title>
+<style>
+  :root{
+    --bg:#08090c; --panel:#0f1117; --panel2:#12151d; --line:#222634;
+    --tx:#e7e9f0; --mut:#8b90a0; --dim:#5b6072;
+    --box:#7cc7ff; --ball:#b6f09c; --warn:#ffb86b; --bad:#ff7a90;
+    --mono:ui-monospace,"Cascadia Code","SF Mono",Consolas,monospace;
+    --sans:"Segoe UI",Inter,system-ui,-apple-system,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0;background:var(--bg);color:var(--tx);font-family:var(--sans);
+    line-height:1.55;-webkit-font-smoothing:antialiased;
+    background-image:
+      radial-gradient(900px 500px at 15% -10%,rgba(124,199,255,.07),transparent 70%),
+      radial-gradient(900px 500px at 90% 0%,rgba(182,240,156,.05),transparent 70%);
+  }
+  a{color:var(--ball);text-decoration:none}
+  a:hover{text-decoration:underline}
+  nav{
+    position:sticky;top:0;z-index:10;display:flex;gap:26px;align-items:center;
+    padding:14px 28px;border-bottom:1px solid var(--line);
+    background:rgba(8,9,12,.78);backdrop-filter:blur(12px);font-size:13px;
+  }
+  nav .brand{font-weight:700;letter-spacing:.18em;font-size:12px}
+  nav a{color:var(--mut)}
+  nav a:hover{color:var(--tx);text-decoration:none}
+  nav .spacer{flex:1}
+  nav .dot{width:7px;height:7px;border-radius:50%;background:var(--ball);box-shadow:0 0 12px var(--ball)}
+  main{max-width:1120px;margin:0 auto;padding:0 28px}
+  section{padding:84px 0;border-bottom:1px solid var(--line)}
+  section:last-of-type{border-bottom:0}
+  .kicker{font-family:var(--mono);font-size:12px;letter-spacing:.22em;color:var(--dim);text-transform:uppercase;margin-bottom:18px}
+  h1{
+    font-size:clamp(44px,8vw,92px);line-height:.95;letter-spacing:-.045em;
+    margin:26px 0 22px;font-weight:800;
+  }
+  h1 .thin{color:var(--mut);font-weight:300}
+  h2{font-size:clamp(26px,3.4vw,38px);letter-spacing:-.03em;margin:0 0 14px;font-weight:700}
+  h3{font-size:15px;letter-spacing:.02em;margin:0 0 8px}
+  p.lead{font-size:18px;color:var(--mut);max-width:62ch;margin:0 0 8px}
+  .mono{font-family:var(--mono)}
+  .op{font-family:var(--mono);font-size:14px;color:var(--tx);background:var(--panel);
+     border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin:6px 0;display:inline-block}
+  .op b{color:var(--ball);font-weight:600}
+  .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:26px}
+  .chip{font-family:var(--mono);font-size:11px;letter-spacing:.06em;color:var(--mut);
+    border:1px solid var(--line);border-radius:999px;padding:5px 11px}
+  .chip b{color:var(--tx);font-weight:600}
+
+  .split{display:grid;grid-template-columns:1fr 1fr;gap:44px;align-items:center}
+  @media(max-width:860px){.split{grid-template-columns:1fr}}
+  .formula{
+    font-family:var(--mono);font-size:13px;line-height:1.9;background:var(--panel);
+    border:1px solid var(--line);border-left:3px solid var(--box);border-radius:0 10px 10px 0;
+    padding:16px 18px;margin:14px 0;white-space:pre-wrap;color:#cfd4e2;overflow-x:auto;
+  }
+  .formula.ball{border-left-color:var(--ball)}
+  .formula .c{color:var(--box)} .formula .g{color:var(--ball)} .formula .m{color:var(--mut)}
+  .canvas-wrap{position:relative;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px}
+  canvas{display:block;width:100%;height:400px;border-radius:8px;cursor:crosshair;touch-action:none}
+  .hint{position:absolute;right:18px;bottom:14px;font-family:var(--mono);font-size:11px;color:var(--dim)}
+  .legend{display:flex;gap:18px;font-family:var(--mono);font-size:11px;color:var(--mut);padding:10px 6px 0}
+  .legend i{display:inline-block;width:18px;height:3px;vertical-align:middle;margin-right:6px;border-radius:2px}
+
+  .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:16px;margin-top:32px}
+  .card{
+    background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);
+    border-radius:14px;padding:18px 18px 16px;transition:transform .18s ease,border-color .18s ease;
+    display:flex;flex-direction:column;gap:10px;
+  }
+  .card:hover{transform:translateY(-3px);border-color:#323848}
+  .card .tag{font-family:var(--mono);font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+  .card h3{font-size:16px;letter-spacing:-.01em}
+  .card .f{font-family:var(--mono);font-size:11.5px;color:#c3c8d6;background:#0a0c11;border:1px solid #1b1f2b;border-radius:8px;padding:10px 12px;white-space:pre-wrap;word-break:break-word}
+  .card .f .k{color:var(--box)} .card .f .q{color:var(--ball)} .card .f .id{color:#ffd166}
+  .card .r{font-size:12.5px;color:var(--mut);margin-top:auto}
+  .card .r b{color:var(--tx);font-weight:600}
+
+  .demo{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:24px;margin-top:28px}
+  .controls{display:flex;flex-wrap:wrap;gap:18px 28px;align-items:flex-end}
+  .ctl{display:flex;flex-direction:column;gap:6px}
+  .ctl label{font-family:var(--mono);font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+  .ctl select,.ctl input[type=number]{
+    background:#0a0c11;color:var(--tx);border:1px solid var(--line);border-radius:8px;
+    padding:8px 10px;font-family:var(--mono);font-size:13px;min-width:92px;
+  }
+  .ctl input[type=range]{width:130px;accent-color:var(--ball)}
+  .ctl output{font-family:var(--mono);font-size:11px;color:var(--mut)}
+  button{
+    background:var(--tx);color:#0a0c11;border:0;border-radius:8px;padding:10px 16px;
+    font-family:var(--mono);font-size:12px;font-weight:600;letter-spacing:.04em;cursor:pointer;
+  }
+  button:hover{background:#fff}
+  button.ghost{background:transparent;color:var(--tx);border:1px solid var(--line)}
+  button.ghost:hover{border-color:#3a4152;background:#12151d}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:22px 0}
+  .stat{background:#0a0c11;border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+  .stat .v{font-family:var(--mono);font-size:20px;letter-spacing:-.02em}
+  .stat .l{font-family:var(--mono);font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim);margin-top:3px}
+  .stat .v.good{color:var(--ball)} .stat .v.blue{color:var(--box)}
+  .bar{height:8px;background:#0a0c11;border:1px solid var(--line);border-radius:999px;overflow:hidden;margin:4px 0 18px}
+  .bar > div{height:100%;background:linear-gradient(90deg,var(--box),var(--ball));width:0%;transition:width .4s ease}
+  .badge{display:inline-flex;align-items:center;gap:7px;font-family:var(--mono);font-size:11px;letter-spacing:.08em;
+    border:1px solid #2c4a34;color:var(--ball);background:rgba(182,240,156,.06);border-radius:999px;padding:5px 11px}
+  .badge.bad{border-color:#4a2c33;color:var(--bad);background:rgba(255,122,144,.06)}
+  table{width:100%;border-collapse:collapse;font-family:var(--mono);font-size:12px;margin-top:8px}
+  th{color:var(--dim);text-align:left;font-weight:400;letter-spacing:.1em;font-size:10px;text-transform:uppercase;padding:8px 10px;border-bottom:1px solid var(--line)}
+  td{padding:7px 10px;border-bottom:1px solid #161a24;color:#c3c8d6}
+  td.hit{color:var(--ball)}
+  .note{font-family:var(--mono);font-size:11px;color:var(--dim);margin-top:14px}
+  .status{font-family:var(--mono);font-size:11px;color:var(--warn);min-height:16px}
+
+  .neg{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px;margin-top:26px}
+  .neg div{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--warn);border-radius:0 10px 10px 0;padding:14px 16px;font-size:13px;color:var(--mut)}
+  .neg b{color:var(--tx);font-weight:600}
+  .neg .x{font-family:var(--mono);color:var(--warn);font-size:11px;letter-spacing:.08em}
+
+  footer{padding:52px 0 72px;color:var(--dim);font-size:12.5px;font-family:var(--mono);line-height:2}
+  footer b{color:var(--mut);font-weight:500}
+</style>
+</head>
+<body>
+
+<nav>
+  <span class="brand">XENO&nbsp;ATLAS</span>
+  <a href="#borne">la borne</a>
+  <a href="#catalogue">catalogue</a>
+  <a href="#demo">démo</a>
+  <a href="#limites">limites</a>
+  <span class="spacer"></span>
+  <span class="dot"></span><span style="font-family:var(--mono);font-size:11px;color:var(--mut)">69 dépôts · 1 algèbre</span>
+</nav>
+
+<main>
+
+  <section id="top" style="padding-top:70px">
+    <div class="kicker">xeno-repos · lecture d'ensemble</div>
+    <h1>Une borne.<br><span class="thin">Cinquante problèmes.</span></h1>
+    <p class="lead">
+      Toute la collection se réduit à deux opérateurs sur <span class="mono">N = 2²⁰</span> vecteurs,
+      et à une seule borne duale réutilisée partout : Hölder sur la boîte,
+      Cauchy-Schwarz sur la boule, et le minimum des deux.
+    </p>
+    <div>
+      <div class="op"><b>Op 1</b> &nbsp;t* = argmax<sub>t</sub> ⟨Q, K<sub>t</sub>⟩ &nbsp;<span style="color:var(--dim)">// branch-and-bound exact</span></div><br>
+      <div class="op"><b>Op 2</b> &nbsp;ln Z(β,Q) = ln Σ<sub>t</sub> exp(β⟨Q,K<sub>t</sub>⟩/√D) &nbsp;<span style="color:var(--dim)">// partition de Gibbs</span></div>
+    </div>
+    <div class="chips">
+      <span class="chip">N <b>2²⁰</b></span>
+      <span class="chip">D <b>64 / 128</b></span>
+      <span class="chip">page <b>256</b></span>
+      <span class="chip">chunk <b>16</b></span>
+      <span class="chip">recall <b>100 %</b> par construction</span>
+      <span class="chip">oracle force brute <b>dans chaque dépôt</b></span>
+    </div>
+  </section>
+
+  <section id="borne">
+    <div class="kicker">01 · l'idée</div>
+    <div class="split">
+      <div>
+        <h2>La borne est une fonction d'appui</h2>
+        <p class="lead" style="font-size:16px">
+          Pour un bloc B de vecteurs, on connaît deux convexes englobants : la boîte
+          <span class="mono">[L,U]</span> et la boule <span class="mono">(μ,R)</span>.
+          Leur fonction d'appui <span class="mono">h(Q) = sup ⟨Q,x⟩</span> majore le vrai max.
+        </p>
+        <div class="formula"><span class="c">UB_box</span>(B)  = Σ<sub>d</sub> max(Q<sub>d</sub>·L[d], Q<sub>d</sub>·U[d])   <span class="m">// Hölder, directionnelle</span>
+<span class="g">UB_ball</span>(B) = ⟨Q, μ⟩ + ‖Q‖·R                    <span class="m">// Cauchy-Schwarz, isotrope</span>
+<span class="id" style="color:#ffd166">UB</span>(B)      = min( <span class="c">UB_box</span>, <span class="g">UB_ball</span> )            <span class="m">// majore h(conv{bloc})</span></div>
+        <p style="color:var(--mut);font-size:14.5px">
+          La boule seule explose quand une aiguille orthogonale gonfle le rayon ;
+          la boîte seule souffre de l'effet coin en D=64. L'intersection est plus
+          serrée que chacune : <span class="mono">1 890 → 670</span> chunks ouverts mesurés.
+        </p>
+      </div>
+      <div>
+        <div class="canvas-wrap">
+          <canvas id="boundCanvas"></canvas>
+          <div class="hint">bouge la souris → direction de Q</div>
+        </div>
+        <div class="legend">
+          <span><i style="background:var(--box)"></i>UB_box</span>
+          <span><i style="background:var(--ball)"></i>UB_ball</span>
+          <span><i style="background:#ffd166"></i>UB = min</span>
+          <span><i style="background:var(--dim)"></i>points du bloc</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="catalogue">
+    <div class="kicker">02 · catalogue</div>
+    <h2>Un noyau, vingt relèvements</h2>
+    <p class="lead" style="font-size:16px">
+      Chaque domaine se transforme en produit scalaire exact en ajoutant une
+      coordonnée quadratique, une norme ou un one-hot. Même moteur, même borne,
+      mêmes garanties.
+    </p>
+    <div class="cards" id="cards"></div>
+  </section>
+
+  <section id="demo">
+    <div class="kicker">03 · démo</div>
+    <h2>Recherche exacte Top-K, en direct</h2>
+    <p class="lead" style="font-size:16px">
+      Ré-implémentation JS de la hiérarchie page/chunk et de la borne double.
+      Le résultat est comparé à la force brute sur les mêmes vecteurs.
+    </p>
+    <div class="demo">
+      <div class="controls">
+        <div class="ctl"><label for="nSel">N vecteurs</label>
+          <select id="nSel"><option value="16384">16 384</option><option value="65536" selected>65 536</option><option value="262144">262 144</option></select></div>
+        <div class="ctl"><label for="dSel">dimension D</label>
+          <select id="dSel"><option value="16">16</option><option value="32">32</option><option value="64" selected>64</option><option value="128">128</option></select></div>
+        <div class="ctl"><label for="kRange">K</label><input id="kRange" type="range" min="1" max="32" value="10"><output id="kOut">10</output></div>
+        <div class="ctl"><label for="sigmaRange">σ du cluster</label><input id="sigmaRange" type="range" min="5" max="80" value="35"><output id="sigmaOut">0.35</output></div>
+        <div class="ctl"><label for="seedInput">seed</label><input id="seedInput" type="number" value="7" min="1"></div>
+        <div class="ctl"><button id="newQueryBtn">Nouvelle requête</button></div>
+        <div class="ctl"><button id="rebuildBtn" class="ghost">Reconstruire</button></div>
+      </div>
+      <div class="status" id="status"></div>
+      <div class="stats">
+        <div class="stat"><div class="v" id="stMatch">—</div><div class="l">Exactitude</div></div>
+        <div class="stat"><div class="v good" id="stChunks">—</div><div class="l">Chunks ouverts</div></div>
+        <div class="stat"><div class="v blue" id="stSpeed">—</div><div class="l">vs force brute</div></div>
+        <div class="stat"><div class="v" id="stTime">—</div><div class="l">Temps XPv4 / brut</div></div>
+        <div class="stat"><div class="v" id="stDots">—</div><div class="l">Produits scalaires exacts</div></div>
+      </div>
+      <div class="bar"><div id="chunkBar"></div></div>
+      <div id="badgeWrap"></div>
+      <table>
+        <thead><tr><th>rang</th><th>id</th><th>score XPv4</th><th>score brute</th><th>rang brute</th></tr></thead>
+        <tbody id="topBody"></tbody>
+      </table>
+      <div class="note">
+        Les temps dépendent de la machine ; les compteurs de chunks et l'identité du Top-K sont déterministes.
+        Aiguille plantée : <span class="mono" id="needle">—</span>
+      </div>
+    </div>
+  </section>
+
+  <section id="limites">
+    <div class="kicker">04 · ce qui ne reproduit pas</div>
+    <h2>Les échecs sont gardés</h2>
+    <p class="lead" style="font-size:16px">
+      Un résultat négatif mesuré vaut mieux qu'un succès non reproduit.
+      Les dépôts documentent ceux-ci au lieu de les retirer.
+    </p>
+    <div class="neg">
+      <div><span class="x">0.1×</span> &nbsp; <b>Coulomb 1M particules</b> : la décomposition en 14 gaussiennes est précise (7e-6) mais plus lente qu'un simple <span class="mono">sqrt</span> en 3D.</div>
+      <div><span class="x">0.73×</span> &nbsp; <b>ZeroCopy-MoE</b> : routage Top-2 exact, mais le gain mémoire ne paie pas sur 2 cœurs ; le 2.2–3.6× ne reproduit pas.</div>
+      <div><span class="x">0.48×</span> &nbsp; <b>Self-speculative</b> : le vérifieur coûte un forward exact complet, donc c'est plus lent sur CPU.</div>
+      <div><span class="x">0.33×</span> &nbsp; <b>XENO-CC</b> vs AVX2 manuel : le décodage <span class="mono">vpshufb</span> n'est pas remboursé par la bande passante économisée en 2 cœurs.</div>
+      <div><span class="x">0.8×</span> &nbsp; <b>XENO-SORT à fort signal</b> : un seul chunk suffisait déjà, trier ne fait qu'ajouter du coût.</div>
+      <div><span class="x">rang 13</span> &nbsp; <b>Symreg</b> : avec 25 % de bruit, une Lorentzienne (R=0.964) colle mieux que la loi plantée (R=0.96365) — propriété de l'estimateur, pas de l'index.</div>
+      <div><span class="x">0.12×–8.3×</span> &nbsp; <b>Pushdown XenoDB</b> : le gain dépend du cache et du workload, pas de l'élagage seul.</div>
+    </div>
+  </section>
+
+  <footer>
+    Atlas construit depuis les README et monographies de <b>69 dépôts</b> · aucune expérience C n'a été ré-exécutée ici.<br>
+    La démo est une <b>ré-implémentation JavaScript</b> pédagogique du même algorithme, pas le moteur XPv4 compilé.<br>
+    Sources : <span style="color:var(--mut)">xeno-repos / XENO-2765 / superspear / SpearVM / omega-inference</span>
+  </footer>
+
+</main>
+
+<script src="xpv4-core.js"></script>
+<script>
+(function () {
+  'use strict';
+  var C = window.XPv4Core;
+
+  /* ---------------- interactive bound canvas ---------------- */
+  var cv = document.getElementById('boundCanvas');
+  var ctx = cv.getContext('2d');
+  var pts = [], mu = { x: 0, y: 0 }, R = 0, Lo = { x: 0, y: 0 }, Hi = { x: 0, y: 0 };
+  var Q = { x: Math.SQRT1_2, y: -Math.SQRT1_2 };
+  var W = 600, H = 400;
+
+  function initPts() {
+    var rng = C.mulberry32(42), i;
+    pts = [];
+    for (i = 0; i < 150; i++) {
+      var g1 = gauss(rng), g2 = gauss(rng);
+      pts.push({ x: 78 * g1 + 12, y: 34 * g2 - 8 });
+    }
+    mu = { x: 0, y: 0 };
+    pts.forEach(function (p) { mu.x += p.x; mu.y += p.y; });
+    mu.x /= pts.length; mu.y /= pts.length;
+    Lo = { x: Infinity, y: Infinity }; Hi = { x: -Infinity, y: -Infinity };
+    R = 0;
+    pts.forEach(function (p) {
+      Lo.x = Math.min(Lo.x, p.x); Lo.y = Math.min(Lo.y, p.y);
+      Hi.x = Math.max(Hi.x, p.x); Hi.y = Math.max(Hi.y, p.y);
+      var d = Math.hypot(p.x - mu.x, p.y - mu.y);
+      if (d > R) R = d;
+    });
+  }
+  function gauss(rng) {
+    var u = 0, v = 0;
+    while (u === 0) u = rng();
+    while (v === 0) v = rng();
+    return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+  }
+
+  function resize() {
+    var dpr = window.devicePixelRatio || 1;
+    var rect = cv.getBoundingClientRect();
+    W = rect.width; H = rect.height;
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    draw();
+  }
+
+  function draw() {
+    var cx = W / 2, cy = H / 2;
+    ctx.clearRect(0, 0, W, H);
+
+    /* grid */
+    ctx.strokeStyle = '#141821'; ctx.lineWidth = 1;
+    for (var gx = 0; gx < W; gx += 28) { ctx.beginPath(); ctx.moveTo(gx + .5, 0); ctx.lineTo(gx + .5, H); ctx.stroke(); }
+    for (var gy = 0; gy < H; gy += 28) { ctx.beginPath(); ctx.moveTo(0, gy + .5); ctx.lineTo(W, gy + .5); ctx.stroke(); }
+
+    ctx.save();
+    ctx.translate(cx, cy);
+
+    var qx = Q.x, qy = Q.y;
+    var hb = Math.max(qx * Lo.x, qx * Hi.x) + Math.max(qy * Lo.y, qy * Hi.y);
+    var hball = qx * mu.x + qy * mu.y + R;
+    var hmin = Math.min(hb, hball);
+
+    /* box */
+    ctx.fillStyle = 'rgba(124,199,255,.05)';
+    ctx.strokeStyle = 'rgba(124,199,255,.55)';
+    ctx.setLineDash([5, 5]); ctx.lineWidth = 1.2;
+    ctx.fillRect(Lo.x, Lo.y, Hi.x - Lo.x, Hi.y - Lo.y);
+    ctx.strokeRect(Lo.x, Lo.y, Hi.x - Lo.x, Hi.y - Lo.y);
+    ctx.setLineDash([]);
+
+    /* ball */
+    ctx.beginPath(); ctx.arc(mu.x, mu.y, R, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(182,240,156,.045)'; ctx.fill();
+    ctx.strokeStyle = 'rgba(182,240,156,.55)'; ctx.lineWidth = 1.2; ctx.stroke();
+
+    /* points */
+    pts.forEach(function (p) {
+      ctx.beginPath(); ctx.arc(p.x, p.y, 1.6, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(139,144,160,.85)'; ctx.fill();
+    });
+
+    /* support lines: {x : <Q,x> = h}, drawn perpendicular to Q */
+    function support(h, color, width, label, main) {
+      var px = h * qx, py = h * qy;             /* foot of perpendicular */
+      var tx = -qy, ty = qx, L = 340;           /* tangent direction */
+      ctx.beginPath();
+      ctx.moveTo(px - tx * L, py - ty * L);
+      ctx.lineTo(px + tx * L, py + ty * L);
+      ctx.strokeStyle = color; ctx.lineWidth = width;
+      ctx.setLineDash(main ? [] : [6, 6]);
+      ctx.stroke(); ctx.setLineDash([]);
+      /* label near the foot, offset along Q */
+      var lx = px + qx * 10, ly = py + qy * 10;
+      ctx.font = '11px ui-monospace, Consolas, monospace';
+      ctx.fillStyle = color;
+      ctx.textAlign = qx >= 0 ? 'left' : 'right';
+      ctx.fillText(label, lx, ly);
+    }
+    support(hb, 'rgba(124,199,255,.9)', hb === hmin ? 2.4 : 1.4, 'UB_box ' + hb.toFixed(1), hb === hmin);
+    support(hball, 'rgba(182,240,156,.9)', hball === hmin ? 2.4 : 1.4, 'UB_ball ' + hball.toFixed(1), hball === hmin);
+    support(hmin, 'rgba(255,209,102,.95)', 2.6, 'UB = ' + hmin.toFixed(1), true);
+
+    /* query arrow */
+    var ql = 120;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(qx * ql, qy * ql);
+    ctx.strokeStyle = '#e7e9f0'; ctx.lineWidth = 1.6; ctx.stroke();
+    var ang = Math.atan2(qy, qx);
+    ctx.beginPath();
+    ctx.moveTo(qx * ql, qy * ql);
+    ctx.lineTo(qx * ql - 9 * Math.cos(ang - .4), qy * ql - 9 * Math.sin(ang - .4));
+    ctx.lineTo(qx * ql - 9 * Math.cos(ang + .4), qy * ql - 9 * Math.sin(ang + .4));
+    ctx.closePath(); ctx.fillStyle = '#e7e9f0'; ctx.fill();
+    ctx.font = '11px ui-monospace, Consolas, monospace';
+    ctx.fillStyle = '#8b90a0'; ctx.textAlign = 'left';
+    ctx.fillText('Q', qx * ql + 8, qy * ql + 4);
+
+    ctx.restore();
+  }
+
+  cv.addEventListener('pointermove', function (e) {
+    var r = cv.getBoundingClientRect();
+    var dx = e.clientX - r.left - W / 2, dy = e.clientY - r.top - H / 2;
+    var n = Math.hypot(dx, dy) || 1;
+    Q = { x: dx / n, y: dy / n };
+    draw();
+  });
+  window.addEventListener('resize', resize);
+  initPts(); resize();
+
+  /* ---------------- lifting catalogue ---------------- */
+  var LIFT = [
+    { tag: 'Analyse · noyau', name: 'Fast Gauss Transform / KDE',
+      f: 'K = [x, -½‖x‖²]      Q = [βq, β]\n⟨Q,K⟩ = -½β‖q-x‖² + ½β‖q‖²',
+      r: '<b>9,1×</b> en 2 cœurs, logKDE exact après rerank FP32 (D=63 et D=128)' },
+    { tag: 'Géométrie · réseaux', name: 'Plus proche vecteur (CVP)',
+      f: 'K = [v, ‖v‖²]        Q = [2q, -1]\n⟨Q,K⟩ = ‖q‖² - ‖q-v‖²',
+      r: '2²⁰ points, oracle force brute, <b>0 violation de borne</b>' },
+    { tag: 'Graphique · 3D', name: 'Ray-tracing volumétrique de splats',
+      f: 'K(p) = [x,y,z,x²,y²,z²,xy,xz,yz,‖p‖²]\n⟨Q,K⟩ = β‖o⊥‖² - β·dist² - γ·depth',
+      r: '<b>17,7×</b>, PSNR 45,81 dB, 9,82 % de chunks (Veronese-Plücker)' },
+    { tag: 'Physique · spin glass', name: 'QUBO / Ising 20 qubits',
+      f: 'K_σ = [σ_i, σ_uσ_v] ∈ {-1,+1}⁶⁴\nQ = [h, J]   →   E(σ) = -⟨Q,K_σ⟩',
+      r: '<b>1 188×</b>, 8/8 fondamentaux exacts, 0,11 % de chunks' },
+    { tag: 'Bio · génome', name: 'CRISPR-Cas9 off-target',
+      f: 'K, Q ∈ {0,1}⁶⁴ (one-hot 16-mer)\n⟨Q,K⟩ = 16 - mismatches   (exact)',
+      r: '<b>54,8×</b>, 0,79 % de chunks, recall bit-exact sur 1M loci' },
+    { tag: 'Chimie · ratio', name: 'ROCS / Tanimoto 3D',
+      f: 'K = [x, -‖x‖²]     Q(τ) = [(1+τ)q, τ]\n⟨Q,K⟩ > τ‖q‖²  ⟺  Tanimoto > τ',
+      r: '<b>191×</b>, 1 itération Dinkelbach, 8/8 argmax exact' },
+    { tag: 'Finance · ratio', name: 'Sharpe contraint',
+      f: 'K = [w, -σ]       Q(λ) = [μ, λ]\n⟨Q,K⟩ > r_f  ⟺  Sharpe > λ',
+      r: '<b>45,1×</b>, 3 itérations, 8/8 optimum certifié' },
+    { tag: 'Thérapeutique', name: 'Sélectivité on/off-target',
+      f: '⟨Q_on,K⟩/(⟨Q_off,K⟩ + c₀) > λ\n⟺ ⟨Q_on - λQ_off, K⟩ > λc₀',
+      r: '<b>sans ré-indexation</b>, 1,12 itération, 8/8 exact' },
+    { tag: 'Information · codes', name: 'Décodage soft-MAP (64,20)',
+      f: 'K_t = c_t ∈ {-1,+1}⁶⁴\nscore_t = ⟨y, c_t⟩   (LLR exacts)',
+      r: 'BER <b>1,000 %</b> vs 15,850 % en décision dure à 0 dB, 100/100 trames exactes' },
+    { tag: 'Quantique · simulateur', name: 'Hypercube 20 qubits',
+      f: 'K_k : z_i = (-1)^{k_i} ∈ {±1}\nQ_i = -h_i  →  ⟨Q,K_k⟩ = -E_k',
+      r: 'État fondamental exact + thermodynamique de Gibbs (F, ⟨E⟩, S)' },
+    { tag: 'Physique · stat. mech.', name: 'Hopfield + oracle thermodynamique',
+      f: 's_t = ⟨q,x_t⟩/√D\nF = -lnZ/β   S = β(⟨E⟩ - F)',
+      r: '<b>15,3×</b> à β=4 ; bug expf(m-s) corrigé → S > ln N impossible' },
+    { tag: 'Acoustique · 3D', name: 'Localisation sonar SRP-PHAT',
+      f: 'K_p multi-hot (1 bin / paire)\n⟨Q,K_p⟩ = Σ_k Q[k, bin_k(p)]',
+      r: '<b>0,00 m</b> d\'erreur de pic, 185,7× à β=10' },
+    { tag: 'LLM · attention', name: 'TriStream T0 (32 dims)',
+      f: 'T0 = 32 dims de plus forte énergie\ne_d = q_d² · Σ_t x_td²',
+      r: '67,06 % de l\'énergie du score ; argmax T0 exact via XPv4, 0,314 % de chunks' },
+    { tag: 'Index · ordre', name: 'XENO-SORT (SimHash + Gray)',
+      f: '20 hyperplans de Rademacher\ng = c ^ (c >> 1), tri radix 10 bits',
+      r: 'rayon de page <b>2,243 → 0,501</b>, 4,5× à signal moyen' },
+    { tag: 'LLM · KV cache', name: 'Pruning de Hölder sur RoPE-KV',
+      f: 'e_d = exposant non biaisé max\n|⟨Q,K⟩| < Σ_d |Q_d|·2^{e_d+1}',
+      r: '508/512 pages, KV <b>73,39 %</b>, 0 faux négatif, memcmp OK' },
+    { tag: 'Transport', name: 'Wasserstein entropique',
+      f: 'W²_{2,ε}(δ_y,ν) = ‖y‖² - 2ε·ln(1/N Σ_t e^{-‖y-x_t‖²/2ε})',
+      r: '<b>5,56×</b> vs force brute, erreur max ≤ 1,44e-6' },
+    { tag: 'Physique · chemins', name: 'Intégrale de chemin de Feynman 62D',
+      f: 'K_t = [z_t, -½‖z_t‖², 0]   Q = [αz\', α, 0]\n|e^{iS/ħ}| = 1  →  la phase n\'annule pas la borne',
+      r: 'V = 0,99998, amp_err ≤ 2,86e-7, 10,17 % de chunks' },
+    { tag: 'Numérique · exact', name: 'BF16 exact et associatif',
+      f: 'BF16 = (-1)^S·(128+M)/128·2^{E-127}\nbuckets par exposant → somme int64 exacte',
+      r: '<b>1T == 8T</b> bit-identique ; Freivalds dans GF(2⁶¹-1), échec 2⁻⁶¹' },
+    { tag: 'Dynamique · opérateur', name: 'Koopman sur Lorenz-96 63D',
+      f: 'x̂_{t+1} = x_t + E_β[ΔX]\nPerron-Frobenius sans appel PDE',
+      r: '20 pas en boucle fermée, 0 appel PDE, cos 0,87 au pas 20 (le plus fragile)' },
+    { tag: 'Physique · #P', name: 'Sommation exacte sur 30 spins',
+      f: 'fenêtre [E_min, E_min + 28/β]\ncar l\'extérieur contribue < e⁻²⁸ ≈ 6,9e-13',
+      r: 'Ω_GS = e^S = <b>6</b>, aimantations exactes à 1,78e-15 sur 1,074e9 états' }
+  ];
+
+  var cards = document.getElementById('cards');
+  LIFT.forEach(function (e) {
+    var el = document.createElement('article');
+    el.className = 'card';
+    var f = escapeHtml(e.f)
+      .replace(/^K[^=\n]*=/gm, '<span class="k">$&</span>')
+      .replace(/^Q[^=\n]*=/gm, '<span class="q">$&</span>');
+    el.innerHTML =
+      '<div class="tag">' + escapeHtml(e.tag) + '</div>' +
+      '<h3>' + escapeHtml(e.name) + '</h3>' +
+      '<div class="f">' + f + '</div>' +
+      '<div class="r">' + e.r + '</div>';
+    cards.appendChild(el);
+  });
+
+  function escapeHtml(s) {
+    return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  /* ---------------- live exact-search demo ---------------- */
+  var nSel = document.getElementById('nSel'), dSel = document.getElementById('dSel');
+  var kRange = document.getElementById('kRange'), kOut = document.getElementById('kOut');
+  var sigmaRange = document.getElementById('sigmaRange'), sigmaOut = document.getElementById('sigmaOut');
+  var seedInput = document.getElementById('seedInput');
+  var statusEl = document.getElementById('status');
+  var stMatch = document.getElementById('stMatch'), stChunks = document.getElementById('stChunks');
+  var stSpeed = document.getElementById('stSpeed'), stTime = document.getElementById('stTime');
+  var stDots = document.getElementById('stDots');
+  var chunkBar = document.getElementById('chunkBar');
+  var badgeWrap = document.getElementById('badgeWrap');
+  var topBody = document.getElementById('topBody');
+  var needleEl = document.getElementById('needle');
+
+  var state = null, querySeed = 1, building = false;
+
+  function rebuild() {
+    if (building) return;
+    building = true;
+    statusEl.textContent = 'construction de l’index…';
+    setTimeout(function () {
+      var N = +nSel.value, D = +dSel.value, sigma = +sigmaRange.value / 100;
+      state = { N: N, D: D, sigma: sigma, data: C.makeData({ N: N, D: D, seed: +seedInput.value, sigma: sigma }) };
+      state.index = C.buildIndex(state.data.keys, N, D);
+      querySeed = 1;
+      building = false;
+      statusEl.textContent = '';
+      newQuery();
+    }, 20);
+  }
+
+  function newQuery() {
+    if (!state) return;
+    querySeed++;
+    var res = C.makeQuery(state.data.keys, state.N, state.D, querySeed * 31 + (+seedInput.value), 0.35, true);
+    state.q = res.q; state.target = res.target;
+    run();
+  }
+
+  function run() {
+    if (!state) return;
+    var K = +kRange.value;
+    var ex = C.exactTopK(state.data.keys, state.N, state.D, state.q, K, state.index, 0, 0);
+    var bf = C.bruteTopK(state.data.keys, state.N, state.D, state.q, K);
+    var same = ex.ids.slice().sort(function (a, b) { return a - b; }).join(',') ===
+               bf.ids.slice().sort(function (a, b) { return a - b; }).join(',');
+    var pct = 100 * ex.stats.chunksOpened / ex.stats.chunksTotal;
+
+    stMatch.textContent = same ? 'EXACT' : 'MISMATCH';
+    stMatch.className = 'v ' + (same ? 'good' : '');
+    stChunks.textContent = pct.toFixed(2) + ' %';
+    stSpeed.textContent = (bf.ms / Math.max(ex.ms, 0.001)).toFixed(1) + '×';
+    stTime.textContent = ex.ms.toFixed(1) + ' / ' + bf.ms.toFixed(1) + ' ms';
+    stDots.textContent = ex.stats.dots.toLocaleString('fr-FR');
+    chunkBar.style.width = Math.max(pct, 0.5) + '%';
+    needleEl.textContent = state.target >= 0 ? '#' + state.target : 'aucune';
+
+    badgeWrap.innerHTML = same
+      ? '<span class="badge">✓ Top-K identique à la force brute · 0 borne violée à la construction</span>'
+      : '<span class="badge bad">✗ Top-K différent de la force brute</span>';
+
+    var bfRank = {};
+    bf.ids.forEach(function (id, i) { bfRank[id] = i + 1; });
+    var bfScore = {};
+    bf.ids.forEach(function (id, i) { bfScore[id] = bf.scores[i]; });
+
+    topBody.innerHTML = '';
+    ex.ids.forEach(function (id, i) {
+      var tr = document.createElement('tr');
+      var hit = id === state.target;
+      tr.innerHTML = '<td>' + (i + 1) + '</td>' +
+        '<td class="' + (hit ? 'hit' : '') + '">#' + id + (hit ? ' ← aiguille' : '') + '</td>' +
+        '<td>' + ex.scores[i].toFixed(5) + '</td>' +
+        '<td>' + (bfScore[id] != null ? bfScore[id].toFixed(5) : '—') + '</td>' +
+        '<td>' + (bfRank[id] || '—') + '</td>';
+      topBody.appendChild(tr);
+    });
+  }
+
+  kRange.addEventListener('input', function () { kOut.textContent = kRange.value; run(); });
+  sigmaRange.addEventListener('input', function () { sigmaOut.textContent = (+sigmaRange.value / 100).toFixed(2); });
+  sigmaRange.addEventListener('change', rebuild);
+  seedInput.addEventListener('change', rebuild);
+  nSel.addEventListener('change', rebuild);
+  dSel.addEventListener('change', rebuild);
+  document.getElementById('newQueryBtn').addEventListener('click', newQuery);
+  document.getElementById('rebuildBtn').addEventListener('click', rebuild);
+
+  rebuild();
+})();
+</script>
+</body>
+</html>
